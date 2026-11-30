@@ -24,7 +24,7 @@ import java.util.concurrent.*;
             "spring.datasource.url=${TEST_DB_URL:jdbc:h2:mem:medicaltest;MODE=PostgreSQL;DB_CLOSE_DELAY=-1}",
             "spring.datasource.username=${TEST_DB_USERNAME:sa}",
             "spring.datasource.password=${TEST_DB_PASSWORD:}",
-            "spring.jpa.hibernate.ddl-auto=create-drop",
+            "spring.jpa.hibernate.ddl-auto=validate",
             "app.bootstrap.username=medic",
             "app.bootstrap.password=TestMedical2026!"
         })
@@ -46,7 +46,7 @@ class MonitorizareMedicalaApplicationTests {
             if (found == 0)
                 jdbc.update(
                         "insert into patients(id,full_name,doctor_id,demo,archived,created_at)"
-                            + " values(?,?,?,?,?,?)",
+                                + " values(?,?,?,?,?,?)",
                         id,
                         "Pacient test " + id,
                         doctor,

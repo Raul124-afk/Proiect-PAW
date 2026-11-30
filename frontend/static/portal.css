@@ -15,3 +15,7 @@ nav a,.button,button.button,input,select,textarea,.field label,td{font-size:14px
 @media(max-height:850px){.project-note{display:none}.brand{margin-bottom:26px}.sidebar-bottom{padding-top:18px}}
 
 @media(max-width:760px){.sidebar{visibility:hidden}.sidebar.open{visibility:visible}}
+/* Medicația folosește aceleași tabele și formulare ca restul portalului. */
+.medication-dose{margin-top:5px;font-size:13px;line-height:1.6}
+.medication-instructions{max-width:440px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+.medication-period{display:block;margin-top:8px;color:var(--muted);font-size:12px}

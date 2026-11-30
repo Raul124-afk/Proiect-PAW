@@ -70,6 +70,7 @@ public class SecurityConfig {
                                         .hasRole("ADMIN")
                                         .requestMatchers(
                                                 "/cont",
+                                                "/medicatie",
                                                 "/programari",
                                                 "/web-api/portal/**",
                                                 "/web-api/me")
