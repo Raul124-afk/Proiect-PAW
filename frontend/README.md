@@ -14,6 +14,8 @@ Directorul **frontend** este separat de backend în arborele IntelliJ.
 
 Pagina principală este `templates/portal.html`. Funcțiile pentru pagini și formulare sunt în `static/portal.js`.
 
+Pagina `/medicatie` afișează tratamentele cu doză, frecvență, perioadă și instrucțiuni. Personalul poate crea și edita, iar pacientul își poate citi propriile tratamente. Un rezumat apare și în fișa pacientului. Permisiunile sunt verificate de backend pentru fiecare cerere.
+
 Maven include aceste fișiere în JAR-ul Spring Boot. Aplicația se pornește din backend; nu este necesar Node.js. Șabloanele se deschid prin server, nu direct cu `file://`.
 
 Datele vin din baza de date prin API. Graficul unei fișe afișează maximum 100 de măsurători din intervalul selectat, iar tabelul este paginat. Conținutul introdus de utilizatori este afișat cu escapare HTML.

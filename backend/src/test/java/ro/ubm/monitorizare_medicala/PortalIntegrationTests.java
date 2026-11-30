@@ -26,7 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger;
             "spring.datasource.url=jdbc:h2:mem:portaltest;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
             "spring.datasource.username=sa",
             "spring.datasource.password=",
-            "spring.jpa.hibernate.ddl-auto=create-drop",
+            "spring.jpa.hibernate.ddl-auto=validate",
             "app.bootstrap.username=medic",
             "app.bootstrap.password=TestMedical2026!"
         })
@@ -163,6 +163,163 @@ class PortalIntegrationTests {
         m.put("userId", p.getUserId());
         m.put("demo", p.isDemo());
         return m;
+    }
+
+    Map<String, Object> medicationBody() {
+        var body = new HashMap<String, Object>();
+        body.put("medicineName", "Medicament de test");
+        body.put("dose", "Doză fictivă");
+        body.put("frequency", "Frecvență demonstrativă");
+        body.put("instructions", "Instrucțiuni de test <script>nu se execută</script>");
+        body.put("startDate", LocalDate.now().toString());
+        body.put("endDate", LocalDate.now().plusDays(7).toString());
+        body.put("status", "ACTIVA");
+        return body;
+    }
+
+    JsonNode createMedication(HttpClient client, Patient p, Map<String, Object> body)
+            throws Exception {
+        return json(
+                write(
+                        client,
+                        "/web-api/portal/patients/" + p.getId() + "/medications",
+                        "POST",
+                        body),
+                201);
+    }
+
+    @Test
+    void medicationLifecycleKeepsCreatorAndChecksConcurrentEdits() throws Exception {
+        var body = medicationBody();
+        var created = createMedication(dc, pa, body);
+        long id = created.get("id").asLong();
+        assertEquals(doctorA.getFullName(), created.get("prescribedBy").asText());
+        assertEquals(
+                "Doză fictivă",
+                json(get(pc, "/web-api/portal/medications/" + id), 200).get("dose").asText());
+        body.put("version", created.get("version").asLong());
+        body.put("status", "SUSPENDATA");
+        var updated = json(write(ac, "/web-api/portal/medications/" + id, "PUT", body), 200);
+        assertEquals("SUSPENDATA", updated.get("status").asText());
+        assertEquals(doctorA.getFullName(), updated.get("prescribedBy").asText());
+        assertEquals(admin.getFullName(), updated.get("updatedBy").asText());
+        assertTrue(updated.get("version").asLong() > created.get("version").asLong());
+        assertEquals(409, write(dc, "/web-api/portal/medications/" + id, "PUT", body).statusCode());
+        body.put("version", updated.get("version").asLong());
+        body.put("status", "INCHEIATA");
+        json(write(dc, "/web-api/portal/medications/" + id, "PUT", body), 200);
+        var history = json(get(pc, "/web-api/portal/medications?status=INCHEIATA"), 200);
+        assertEquals(1, history.get("total").asInt());
+        assertFalse(history.toString().contains("password"));
+        assertFalse(history.toString().contains("$2a$"));
+    }
+
+    @Test
+    void medicationsAreScopedForEveryRoleAndRequireCsrf() throws Exception {
+        var body = medicationBody();
+        var a = createMedication(dc, pa, body);
+        createMedication(bc, pb, body);
+        String route = "/web-api/portal/medications/" + a.get("id").asLong();
+        assertEquals(403, get(bc, route).statusCode());
+        assertEquals(
+                403, get(pc, "/web-api/portal/medications?patientId=" + pb.getId()).statusCode());
+        assertEquals(403, write(bc, route, "PUT", body).statusCode());
+        assertEquals(
+                403,
+                write(pc, "/web-api/portal/patients/" + pa.getId() + "/medications", "POST", body)
+                        .statusCode());
+        assertEquals(
+                403,
+                send(
+                                dc,
+                                "/web-api/portal/patients/" + pa.getId() + "/medications",
+                                "POST",
+                                mapper.writeValueAsString(body),
+                                "application/json",
+                                null)
+                        .statusCode());
+        assertEquals(401, get(client(), route).statusCode());
+        for (var c : List.of(dc, pc)) {
+            var result = json(get(c, "/web-api/portal/medications"), 200);
+            assertEquals(1, result.get("total").asInt());
+            assertEquals(
+                    pa.getId().longValue(), result.get("items").get(0).get("patientId").asLong());
+        }
+        assertEquals(200, get(pc, "/medicatie").statusCode());
+        doctorA.setEnabled(false);
+        users.saveAndFlush(doctorA);
+        assertEquals(403, get(dc, route).statusCode());
+    }
+
+    @Test
+    void medicationValidationRejectsInvalidDatesMissingFieldsAndStates() throws Exception {
+        String route = "/web-api/portal/patients/" + pa.getId() + "/medications";
+        var body = medicationBody();
+        body.put("endDate", LocalDate.now().minusDays(1).toString());
+        assertEquals(400, write(dc, route, "POST", body).statusCode());
+        body = medicationBody();
+        body.put("medicineName", " ");
+        assertEquals(400, write(dc, route, "POST", body).statusCode());
+        body = medicationBody();
+        body.put("dose", "x".repeat(101));
+        assertEquals(400, write(dc, route, "POST", body).statusCode());
+        body = medicationBody();
+        body.remove("startDate");
+        assertEquals(400, write(dc, route, "POST", body).statusCode());
+        body = medicationBody();
+        body.put("status", "INVALID");
+        assertEquals(400, write(dc, route, "POST", body).statusCode());
+        assertEquals(0, json(get(dc, "/web-api/portal/medications"), 200).get("total").asInt());
+        assertEquals(400, get(dc, "/web-api/portal/medications?status=INVALID").statusCode());
+        assertEquals(400, get(dc, "/web-api/portal/medications?page=-1").statusCode());
+        assertEquals(400, get(dc, "/web-api/portal/medications?size=101").statusCode());
+    }
+
+    @Test
+    void medicationSearchAndPaginationStayInsidePatientScope() throws Exception {
+        var body = medicationBody();
+        body.put("medicineName", "Test procent %");
+        createMedication(dc, pa, body);
+        body.put("medicineName", "Test underscore _");
+        createMedication(dc, pa, body);
+        createMedication(bc, pb, body);
+        var page = json(get(dc, "/web-api/portal/medications?size=1&page=0"), 200);
+        assertEquals(2, page.get("total").asInt());
+        assertEquals(1, page.get("items").size());
+        var next = json(get(dc, "/web-api/portal/medications?size=1&page=1"), 200);
+        assertNotEquals(page.get("items").get(0).get("id"), next.get("items").get(0).get("id"));
+        assertEquals(
+                1, json(get(dc, "/web-api/portal/medications?q=%25"), 200).get("total").asInt());
+        assertEquals(1, json(get(dc, "/web-api/portal/medications?q=_"), 200).get("total").asInt());
+        assertEquals(
+                0,
+                json(get(dc, "/web-api/portal/medications?q=nu-exista"), 200).get("total").asInt());
+    }
+
+    @Test
+    void archivedAndReassignedPatientsKeepMedicationHistoryAndChangeWriteAccess() throws Exception {
+        var body = medicationBody();
+        var m = createMedication(dc, pa, body);
+        body.put("version", m.get("version").asLong());
+        String route = "/web-api/portal/medications/" + m.get("id").asLong();
+        pa.setArchived(true);
+        patients.saveAndFlush(pa);
+        assertEquals(200, get(pc, route).statusCode());
+        assertEquals(409, write(dc, route, "PUT", body).statusCode());
+        assertEquals(
+                409,
+                write(
+                                dc,
+                                "/web-api/portal/patients/" + pa.getId() + "/medications",
+                                "POST",
+                                medicationBody())
+                        .statusCode());
+        pa.setArchived(false);
+        pa.setDoctorId(doctorB.getId());
+        patients.saveAndFlush(pa);
+        assertEquals(403, get(dc, route).statusCode());
+        assertEquals(403, write(dc, route, "PUT", body).statusCode());
+        assertEquals(200, write(bc, route, "PUT", body).statusCode());
     }
 
     @Test

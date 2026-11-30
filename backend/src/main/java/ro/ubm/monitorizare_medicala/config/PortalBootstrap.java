@@ -25,6 +25,7 @@ public class PortalBootstrap implements CommandLineRunner {
     private final AlertEvaluator evaluator;
     private final PasswordEncoder encoder;
     private final Environment env;
+    private final MedicationRepository medications;
 
     public PortalBootstrap(
             UserRepository users,
@@ -34,7 +35,8 @@ public class PortalBootstrap implements CommandLineRunner {
             MedicalNoteRepository notes,
             AlertEvaluator evaluator,
             PasswordEncoder encoder,
-            Environment env) {
+            Environment env,
+            MedicationRepository medications) {
         this.users = users;
         this.patients = patients;
         this.vitals = vitals;
@@ -43,6 +45,7 @@ public class PortalBootstrap implements CommandLineRunner {
         this.evaluator = evaluator;
         this.encoder = encoder;
         this.env = env;
+        this.medications = medications;
     }
 
     @Override
@@ -78,7 +81,10 @@ public class PortalBootstrap implements CommandLineRunner {
             for (var v : old) v.setPatientId(mapping.get(v.getPatientId()));
             vitals.saveAll(old);
         }
-        if (Arrays.asList(env.getActiveProfiles()).contains("demo")) seedDemo();
+        if (Arrays.asList(env.getActiveProfiles()).contains("demo")) {
+            seedDemo();
+            seedDemoMedication();
+        }
         for (var u : users.findAll())
             if ("ROLE_PATIENT".equals(u.getRole()) && patients.findByUserId(u.getId()).isEmpty()) {
                 var p = new Patient();
@@ -86,6 +92,32 @@ public class PortalBootstrap implements CommandLineRunner {
                 p.setUserId(u.getId());
                 patients.save(p);
             }
+    }
+
+    private void seedDemoMedication() {
+        if (medications.count() != 0) return;
+        patients.findAll().stream()
+                .filter(p -> p.isDemo() && p.getUserId() != null && p.getDoctorId() != null)
+                .findFirst()
+                .ifPresent(
+                        p -> {
+                            var m = new Medication();
+                            m.setPatient(p);
+                            var doctor = users.findById(p.getDoctorId()).orElseThrow();
+                            m.setPrescribedBy(doctor);
+                            m.setUpdatedBy(doctor);
+                            m.setMedicineName("Medicament DEMO (fictiv)");
+                            m.setDose("Doză demonstrativă");
+                            m.setFrequency("Conform exemplului demonstrativ");
+                            m.setInstructions(
+                                    "Înregistrare fictivă pentru prezentarea aplicației. Nu"
+                                        + " reprezintă o recomandare de tratament.");
+                            m.setStartDate(LocalDate.now());
+                            m.setEndDate(LocalDate.now().plusDays(7));
+                            m.setCreatedAt(LocalDateTime.now());
+                            m.setUpdatedAt(LocalDateTime.now());
+                            medications.save(m);
+                        });
     }
 
     private User account(String username, String password, String name, String role) {
@@ -146,7 +178,7 @@ public class PortalBootstrap implements CommandLineRunner {
             note.setAuthorId(p.getDoctorId());
             note.setBody(
                     "Fișă demonstrativă. Urmărim evoluția măsurătorilor și actualizarea graficelor."
-                        + " Toate datele acestei fișe sunt fictive.");
+                            + " Toate datele acestei fișe sunt fictive.");
             notes.save(note);
             var a = new Appointment();
             a.setPatientId(p.getId());

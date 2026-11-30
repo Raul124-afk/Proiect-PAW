@@ -3,10 +3,10 @@ const $ = (id) => document.getElementById(id);
 const h = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const path = document.body.dataset.path;
 const base = '/web-api/portal';
-const state = {me:null, patients:[], request:0, page:0, patientPage:0, metric:'heartRate', from:'', to:'', patientId:new URLSearchParams(location.search).get('patientId') || '', q:new URLSearchParams(location.search).get('q') || '', archived:false, alertStatus:'ACTIVE', month:new Date(new Date().getFullYear(),new Date().getMonth(),1), day:'', simulationPatient:'', simulationInterval:3, scenario:'NORMAL'};
+const state = {me:null, patients:[], request:0, page:0, patientPage:0, metric:'heartRate', from:'', to:'', patientId:new URLSearchParams(location.search).get('patientId') || '', q:new URLSearchParams(location.search).get('q') || '', archived:false, alertStatus:'ACTIVE', medicationStatus:'', medicationPage:0, medicationQ:'', month:new Date(new Date().getFullYear(),new Date().getMonth(),1), day:'', simulationPatient:'', simulationInterval:3, scenario:'NORMAL'};
 let editorSave, toastTimer, socket, refreshTimer, stopped = false;
 const roleNames = {ROLE_ADMIN:'Administrator', ROLE_MEDIC:'Medic', ROLE_PATIENT:'Pacient'};
-const statuses = {NOUA:'Nouă',VERIFICATA:'Verificată',INCHISA:'Închisă',PROGRAMATA:'Programată',EFECTUATA:'Efectuată',ANULATA:'Anulată'};
+const statuses = {NOUA:'Nouă',VERIFICATA:'Verificată',INCHISA:'Închisă',PROGRAMATA:'Programată',EFECTUATA:'Efectuată',ANULATA:'Anulată',ACTIVA:'Activă',SUSPENDATA:'Suspendată',INCHEIATA:'Încheiată'};
 const metrics = {heartRate:['Puls','BPM'],oxygenLevel:['Saturație oxigen','%'],temperature:['Temperatură','°C'],bloodPressure:['Tensiune arterială','mmHg']};
 const staff = () => state.me?.role !== 'ROLE_PATIENT';
 const admin = () => state.me?.role === 'ROLE_ADMIN';
@@ -19,6 +19,7 @@ const icons = {
  patients:'<circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6m2 4a5 5 0 0 1 3 5v2"/>',
  vitals:'<path d="M2 12h5l3-8 4 16 3-8h5"/>',
  alerts:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
+ medication:'<path d="m8 5 11 11M5 8a6 6 0 0 1 8-8l10 10a6 6 0 0 1-8 8L5 8Z" transform="translate(0 3) scale(.85)"/>',
  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 2v6m10-6v6M3 11h18m-13 4h2m4 0h2m-8 3h2"/>',
  users:'<path d="M9 21v-3a6 6 0 0 0-6-6M18 12l3 2v4l-3 2-3-2v-4z"/><circle cx="8" cy="6" r="3"/><path d="m18 9 0 3m0 8v3m-6-9 3 1m6 2 3 1"/>',
  simulation:'<path d="m9 3 3 4-3 4M4 7h8m3 6-3 4 3 4m5-4h-8"/>',
@@ -27,7 +28,7 @@ const icons = {
 };
 const icon = (name, cls='nav-icon') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] || icons.vitals}</svg>`;
 const button = (label, action, id='', secondary=false) => `<button class="button${secondary?' secondary':''}" data-action="${action}"${id!==''?` data-id="${h(id)}"`:''}>${h(label)}</button>`;
-const pill = (status) => `<span class="pill ${['NOUA','PROGRAMATA'].includes(status)?'amber':['INCHISA','EFECTUATA'].includes(status)?'teal':status==='ANULATA'?'':'blue'}">${h(statuses[status] || status)}</span>`;
+const pill = (status) => `<span class="pill ${['NOUA','PROGRAMATA'].includes(status)?'amber':['INCHISA','EFECTUATA','ACTIVA'].includes(status)?'teal':status==='ANULATA'?'':'blue'}">${h(statuses[status] || status)}</span>`;
 const demoPill = (p) => `${p.demo?'<span class="pill blue">Demonstrativ</span>':''}${p.archived?'<span class="pill">Arhivat</span>':''}`;
 const field = (name,label,value='',type='text',extra='') => `<div class="field"><label for="f-${name}">${h(label)}</label><input id="f-${name}" name="${name}" type="${type}" value="${h(value)}" ${extra}></div>`;
 const select = (name,label,options,value='',extra='') => `<div class="field"><label for="f-${name}">${h(label)}</label><select id="f-${name}" name="${name}" ${extra}>${options.map(([v,t])=>`<option value="${h(v)}" ${String(v)===String(value)?'selected':''}>${h(t)}</option>`).join('')}</select></div>`;
@@ -45,7 +46,7 @@ async function api(url,options={}) {
  return response.json();
 }
 function openEditor(title,html,onSave,label='Salvează') {
- editorSave=onSave;$('dialogTitle').textContent=title;$('dialogFields').innerHTML=html;$('dialogError').textContent='';$('dialogSave').textContent=label;$('dialogSave').disabled=false;$('editor').showModal();
+ editorSave=onSave;$('dialogTitle').textContent=title;$('dialogFields').innerHTML=html.replace(/\b(id|for)="f-([^"]+)"/g,'$1="dialog-f-$2"');$('dialogError').textContent='';$('dialogSave').textContent=label;$('dialogSave').disabled=false;$('editor').showModal();
 }
 function filtersParams(patientId=state.patientId) {const q=new URLSearchParams();if(patientId)q.set('patientId',patientId);if(state.from)q.set('from',state.from);if(state.to)q.set('to',state.to);return q;}
 function exportLink(patientId=state.patientId) {return `<a class="button secondary" href="${base}/measurements.csv?${filtersParams(patientId)}">Exportă CSV</a>`;}
@@ -68,7 +69,7 @@ function chart(rows,metric='heartRate',counts=false) {
 }
 function pagination(total,page,size,action) {const pages=Math.ceil(total/size);return `<div class="pagination"><span>${total?`${page*size+1}–${Math.min((page+1)*size,total)} din ${total}`:'0 înregistrări'}</span><div class="button-row"><button class="button secondary small" data-action="${action}" data-id="${page-1}" ${page===0?'disabled':''}>Anterior</button><span>${pages?page+1:0} / ${pages}</span><button class="button secondary small" data-action="${action}" data-id="${page+1}" ${page+1>=pages?'disabled':''}>Următor</button></div></div>`;}
 function configureNavigation() {
- const links=staff()?[['/','dashboard','Dashboard'],['/pacienti','patients','Pacienți'],['/masuratori','vitals','Măsurători'],['/alerte','alerts','Alerte'],['/programari','calendar','Programări'],['/simulator','simulation','Simulator'],...(admin()?[['/administrare','users','Administrare']]:[]),['/cont','profile','Contul meu']]:[['/cont','profile','Contul meu'],['/programari','calendar','Programări']];
+ const links=staff()?[['/','dashboard','Dashboard'],['/pacienti','patients','Pacienți'],['/masuratori','vitals','Măsurători'],['/medicatie','medication','Medicație'],['/alerte','alerts','Alerte'],['/programari','calendar','Programări'],['/simulator','simulation','Simulator'],...(admin()?[['/administrare','users','Administrare']]:[]),['/cont','profile','Contul meu']]:[['/cont','profile','Contul meu'],['/medicatie','medication','Medicația mea'],['/programari','calendar','Programări']];
  $('navigation').innerHTML=links.map(([url,kind,label])=>`<a href="${url}" class="${path===url||(url==='/pacienti'&&path.startsWith('/pacienti/'))?'active':''}" ${path===url?'aria-current="page"':''}>${icon(kind)}${label}</a>`).join('');
  $('roleLabel').textContent=roleNames[state.me.role];$('avatar').textContent=initials(state.me.fullName||state.me.username);$('demoBanner').hidden=!state.me.demoMode;$('alertLink').hidden=!staff();$('today').textContent=new Date().toLocaleDateString('ro-RO',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
  $('alertLink').innerHTML=icon('alerts');
@@ -95,15 +96,41 @@ async function measurementsPage() {
  `<section class="card">${measurementFilters()}<div class="card-head"><div><h2>Istoricul măsurătorilor</h2><p>${result.total} înregistrări pentru filtrele selectate.</p></div>${exportLink()}</div>${measurementTable(result.items,state.metric==='heartRate'&&state.initialMeasurements?'all':state.metric)}${pagination(result.total,state.page,20,'measurements-page')}</section>`;
 }
 function ruleText(r) {return `Puls: ${r.heartRateMin}–${r.heartRateMax} BPM · SpO₂: minimum ${r.oxygenMin}%<br>Temperatură: ${r.temperatureMin}–${r.temperatureMax} °C<br>Tensiune: sistolică ${r.systolicMin}–${r.systolicMax}; diastolică ${r.diastolicMin}–${r.diastolicMax} mmHg`;}
+function medicationTable(rows,showPatient=true) {
+ if(!rows.length)return empty('Niciun tratament în această listă','Tratamentele înregistrate de medic vor apărea aici.');
+ return `<div class="table-wrap"><table><thead><tr>${showPatient?'<th>Pacient</th>':''}<th>Medicament și administrare</th><th>Perioadă</th><th>Stare</th><th>${staff()?'Acțiuni':'Înregistrat de'}</th></tr></thead><tbody>${rows.map(m=>`<tr>${showPatient?`<td>${staff()?`<a href="/pacienti/${m.patientId}">${h(m.patientName)}</a>`:h(m.patientName)}${m.patientArchived?'<small class="muted">Fișă arhivată</small>':''}</td>`:''}<td><strong>${h(m.medicineName)}</strong><div class="medication-dose">${h(m.dose)} · ${h(m.frequency)}</div>${m.instructions?`<p class="medication-instructions">${h(m.instructions)}</p>`:''}<small class="muted">Ultima actualizare: ${h(date(m.updatedAt,true))} · ${h(m.updatedBy)}</small></td><td>${h(date(m.startDate))}<br><span class="muted">${m.endDate?'până la '+h(date(m.endDate)):'Fără dată de încheiere'}</span>${m.status==='ACTIVA'&&m.period!=='IN_DESFASURARE'?`<small class="medication-period">${m.period==='PLANIFICATA'?'Începe în viitor':'Perioada s-a încheiat'}</small>`:''}</td><td>${pill(m.status)}</td><td>${staff()&&!m.patientArchived?button('Editează tratamentul','edit-medication',m.id,true):h(m.prescribedBy)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+async function medicationsPage() {
+ state.patients=await api('/patients');
+ const q=new URLSearchParams({q:state.medicationQ,status:state.medicationStatus,page:state.medicationPage,size:20});if(state.patientId)q.set('patientId',state.patientId);
+ const result=await api('/medications?'+q);
+ return heading(staff()?'Medicație':'Medicația mea',staff()?'Organizează tratamentele pacienților: doze, frecvență și perioadă.':'Consultă tratamentele și instrucțiunile înregistrate în fișa ta.',staff()?button('+ Adaugă tratament','new-medication',state.patientId):'')+
+ `<section class="card"><form class="filters" data-filter="medications">${staff()?select('patientId','Pacient',[['','Toți pacienții'],...state.patients.map(p=>[p.id,p.fullName+(p.archived?' · arhivat':'')])],state.patientId):''}${field('q','Caută un tratament',state.medicationQ,'search','maxlength="120" placeholder="Medicament sau pacient"')}${select('status','Stare',[['','Toate stările'],['ACTIVA','Activă'],['SUSPENDATA','Suspendată'],['INCHEIATA','Încheiată']],state.medicationStatus)}<button class="button secondary">Aplică filtrele</button></form><div class="card-head"><div><h2>Tratamente în evidență</h2><p>${result.total} înregistrări pentru filtrele selectate.</p></div></div>${medicationTable(result.items,staff())}${pagination(result.total,state.medicationPage,20,'medications-page')}<p class="hint section-gap">Starea se actualizează de către medic. Tratamentele suspendate și încheiate rămân în istoric.</p></section>`;
+}
+async function medicationEditor(id,patientId) {
+ const m=id?await api('/medications/'+id):{};
+ state.patients=await api('/patients');
+ const available=state.patients.filter(p=>!p.archived);
+ if(m.patientArchived){toast('Reactivează fișa înainte de modificarea tratamentelor.',true);return;}
+ if(!available.length){toast('Adaugă sau reactivează mai întâi o fișă de pacient.',true);return;}
+ const chosen=m.patientId||patientId||state.record?.id||available[0].id;
+ if(!available.some(p=>String(p.id)===String(chosen))){toast('Alege un pacient cu fișă activă.',true);return;}
+ openEditor(id?'Editează tratamentul':'Adaugă un tratament',`${select('patientId','Pacient',available.map(p=>[p.id,p.fullName]),chosen,id?'disabled':'required')}${field('medicineName','Medicament',m.medicineName,'text','maxlength="120" autocomplete="off" required')}<div class="form-grid">${field('dose','Doză',m.dose,'text','maxlength="100" required')}${field('frequency','Frecvența administrării',m.frequency,'text','maxlength="120" required')}${field('startDate','Data începerii',m.startDate||isoDay(new Date()),'date','required')}${field('endDate','Data încheierii (opțional)',m.endDate,'date')}</div>${select('status','Starea tratamentului',[['ACTIVA','Activă'],['SUSPENDATA','Suspendată'],['INCHEIATA','Încheiată']],m.status||'ACTIVA','required')}<div class="field"><label for="f-instructions">Instrucțiuni de administrare</label><textarea id="f-instructions" name="instructions" maxlength="1000" rows="3">${h(m.instructions)}</textarea></div>${id?`<p class="hint">Înregistrat de ${h(m.prescribedBy)} · ${h(date(m.createdAt,true))}. Suspendarea și încheierea păstrează înregistrarea în istoric.</p>`:''}`,async v=>{
+  const body={medicineName:v.medicineName,dose:v.dose,frequency:v.frequency,instructions:v.instructions,startDate:v.startDate,endDate:v.endDate||null,status:v.status,version:m.version??null};
+  await api(id?'/medications/'+id:'/patients/'+Number(v.patientId)+'/medications',{method:id?'PUT':'POST',body});
+ });
+}
 async function recordPage(id,isOwn=false) {
  const d=await api('/patients/'+id),p=d.patient;state.record=p;
  const q=filtersParams(id);q.set('page',state.page);q.set('size',20);const result=await api('/measurements?'+q);
  const chartQ=filtersParams(id);chartQ.set('size',100);const chartData=await api('/measurements?'+chartQ);
  const alerts=await api('/alerts?patientId='+id);const latest=d.vitals[0];
+ const medications=await api('/medications?patientId='+id+'&size=5');
  return `${!isOwn?'<div class="breadcrumb"><a href="/pacienti">Pacienți</a> / Fișa pacientului</div>':''}`+heading(isOwn?'Contul meu':p.fullName,isOwn?`Bine ai venit, ${p.fullName}. Aici găsești propriile date și programări.`:'Evoluție, istoric și observații, reunite în aceeași fișă.',`${staff()?button('Editează fișa','edit-patient',id,true):''}${staff()&&!p.archived?button('+ Măsurătoare','new-vital',id):''}`,'FIȘĂ PACIENT · #'+id)+
  `${p.archived?'<div class="archive-notice">Această fișă este arhivată. Istoricul rămâne disponibil; reactivează fișa pentru înregistrări noi.</div>':''}<div class="grid stats">${stat('Puls',latest?.heartRate??'—',latest?date(latest.timestamp,true):'Fără măsurători','vitals','BPM')}${stat('Saturație oxigen',latest?.oxygenLevel??'—','Ultima valoare înregistrată','vitals','%')}${stat('Temperatură',latest?.temperature??'—','Ultima valoare înregistrată','vitals','°C')}${stat('Tensiune arterială',latest?.bloodPressure??'—','Ultima valoare înregistrată','vitals','mmHg')}</div>
  <div class="grid two-columns"><section class="card"><div class="card-head"><div><h2>Evoluția semnelor vitale</h2><p>Ultimele 100 de măsurători din intervalul selectat.</p></div></div>${measurementFilters(id,true)}${chart(chartData.items,state.metric==='all'?'heartRate':state.metric)}</section><section class="card"><div class="profile-title"><span class="avatar large">${h(initials(p.fullName))}</span><div><h2>${h(p.fullName)}</h2><div class="button-row">${demoPill(p)}</div></div></div><dl class="profile-info"><div><dt>Data nașterii</dt><dd>${h(date(p.birthDate))}</dd></div><div><dt>Vârstă / sex</dt><dd>${h(p.age??'—')} ani · ${h(p.sex||'—')}</dd></div><div><dt>Telefon</dt><dd>${h(p.phone||'—')}</dd></div><div><dt>Email</dt><dd>${h(p.email||'—')}</dd></div><div><dt>Medic responsabil</dt><dd>${h(p.doctorName)}</dd></div><div><dt>Cont web</dt><dd>${h(p.username||'Fără cont asociat')}</dd></div></dl><div class="section-gap"><h3>Praguri de monitorizare</h3><div class="rule-summary">${ruleText(d.rules)}</div><p class="hint">Praguri demonstrative, configurate pentru această fișă. Modificarea lor se aplică măsurătorilor viitoare.</p>${staff()&&!p.archived?button('Configurează pragurile','edit-rules',id,true):''}</div></section></div>
  <section class="card"><div class="card-head"><div><h2>Istoric măsurători</h2><p>${result.total} înregistrări pentru intervalul selectat.</p></div>${exportLink(id)}</div>${measurementTable(result.items,'all',false)}${pagination(result.total,state.page,20,'measurements-page')}</section>
+ <section class="card section-gap"><div class="card-head"><div><h2>Medicație și tratamente</h2><p>${medications.total} tratamente în evidență. Doze, administrare și perioade.</p></div><div class="button-row">${staff()&&!p.archived?button('+ Adaugă tratament','new-medication',id,true):''}<a class="text-button" href="/medicatie?patientId=${id}">Vezi toate tratamentele</a></div></div>${medicationTable(medications.items,false)}</section>
  <div class="grid equal-columns section-gap"><section class="card"><div class="card-head"><div><h2>Observații medicale</h2><p>Însemnările medicului responsabil.</p></div></div>${staff()&&!p.archived?`<form data-form="note"><label for="noteBody">Adaugă o observație</label><textarea id="noteBody" name="body" minlength="3" maxlength="4000" placeholder="Scrie observația pentru acest pacient…" required></textarea><button class="button small section-gap">Salvează observația</button></form>`:''}${d.notes.map(n=>`<article class="note"><p>${h(n.body)}</p><small>${h(n.author)} · ${h(date(n.createdAt,true))}</small></article>`).join('')||'<p class="hint section-gap">Nu există observații în această fișă.</p>'}</section><section class="card"><div class="card-head"><div><h2>Alertele pacientului</h2><p>${alerts.filter(a=>a.status!=='INCHISA').length} alerte de urmărit.</p></div>${staff()?'<a class="text-button" href="/alerte?patientId='+id+'">Vezi toate</a>':''}</div>${alerts.slice(0,5).map(a=>`<article class="note"><div class="button-row">${pill(a.status)}<span class="hint">${h(date(a.createdAt,true))}</span></div><p>${h(a.message)}</p></article>`).join('')||empty('Nicio alertă','Valorile înregistrate nu au declanșat alerte pentru pragurile configurate.')}<a class="button secondary" href="/programari">Deschide programările</a></section></div>`;
 }
 async function ownPage() {
@@ -145,6 +172,7 @@ async function render(quiet=false) {
   else if(path==='/pacienti')content=await patientsPage();
   else if(/^\/pacienti\/\d+$/.test(path))content=await recordPage(Number(path.split('/').pop()));
   else if(path==='/masuratori')content=await measurementsPage();
+  else if(path==='/medicatie')content=await medicationsPage();
   else if(path==='/alerte')content=await alertsPage();
   else if(path==='/programari')content=await appointmentsPage();
   else if(path==='/administrare')content=await administrationPage();
@@ -198,11 +226,13 @@ document.addEventListener('click',async event=>{
  try {
   if(action==='reload-session'){location.reload();return;}
   if(action==='new-patient')return await patientEditor();if(action==='new-demo')return await patientEditor(null,true);if(action==='edit-patient')return await patientEditor(Number(id));
+  if(action==='new-medication')return await medicationEditor(null,id);if(action==='edit-medication')return await medicationEditor(Number(id));
   if(action==='new-vital')return await vitalEditor(id);if(action==='edit-rules')return await ruleEditor(Number(id));
   if(action==='new-appointment')return await appointmentEditor();if(action==='edit-appointment')return await appointmentEditor(Number(id));
   if(action==='new-user')return await userEditor();if(action==='edit-user')return await userEditor(Number(id));
   if(action==='archive-patient'){const p=state.patients.find(p=>p.id===Number(id));openEditor(p.archived?'Reactivează fișa':'Arhivează fișa',`<p>${h(p.fullName)}</p><p class="hint">${p.archived?'Fișa va fi disponibilă pentru măsurători și programări noi.':'Fișa și întregul istoric rămân în baza de date. Arhivarea se poate anula din lista pacienților arhivați.'}</p>`,async()=>{await api('/patients/'+id+'/archive?archived='+!p.archived,{method:'PUT',body:{}});},p.archived?'Reactivează':'Arhivează');return;}
   if(action==='verify-alert'||action==='close-alert'){target.disabled=true;await api('/alerts/'+id+'/status',{method:'PUT',body:{status:action==='verify-alert'?'VERIFICATA':'INCHISA'}});toast('Starea alertei a fost actualizată.');}
+  if(action==='medications-page')state.medicationPage=Number(id);
   if(action==='patients-page')state.patientPage=Number(id);
   if(action==='measurements-page')state.page=Number(id);
   if(action==='reset-filters'){state.from='';state.to='';state.patientId='';state.metric=path==='/masuratori'?'all':'heartRate';state.page=0;}
@@ -224,6 +254,7 @@ document.addEventListener('submit',async event=>{
  if(!form.dataset.filter&&!form.dataset.form)return;event.preventDefault();
  const v=Object.fromEntries(new FormData(form));
  if(form.dataset.filter){
+  if(form.dataset.filter==='medications'){state.patientId=v.patientId||'';state.medicationStatus=v.status;state.medicationQ=v.q;state.medicationPage=0;}
   if(form.dataset.filter==='patients'){state.q=v.q;state.archived=v.archived==='true';state.patientPage=0;}
   if(['measurements','record'].includes(form.dataset.filter)){state.patientId=v.patientId??state.patientId;state.from=v.from;state.to=v.to;state.metric=v.metric;state.page=0;}
   if(form.dataset.filter==='alerts')state.alertStatus=v.status;

@@ -1,6 +1,8 @@
 # Monitorizare medicală — Proiect PAW
 
-Portal educațional cu dashboard, pacienți, fișe individuale, grafice, măsurători, observații, alerte configurabile, calendar, administrarea conturilor și simulator live.
+Portal educațional cu dashboard, pacienți, fișe individuale, grafice, măsurători, medicație și tratamente, observații, alerte configurabile, calendar, administrarea conturilor și simulator live.
+
+Documentația pentru predare: [arhitectură și model de date](docs/README.md), [securitate și roluri](docs/securitate.md), [cerințe PAW](docs/cerinte-paw.md), [scenariu de prezentare](docs/prezentare.md), [contribuția AI](docs/contributie-ai.md).
 
 ## Structura în IntelliJ
 
@@ -15,7 +17,7 @@ backend/                  BACKEND — Java / Spring Boot
     model/                Entitățile bazei de date
     repository/           Spring Data JPA
     security/ și config/  Autentificare, JWT, CSRF și WebSocket
-  src/main/resources/     Configurații PostgreSQL / H2
+  src/main/resources/     Configurații PostgreSQL / H2 și migrări SQL Flyway
   src/test/java/          Teste de integrare
 frontend/                 FRONTEND — HTML / CSS / JavaScript
   templates/              Pagini HTML cu Thymeleaf
@@ -23,6 +25,8 @@ frontend/                 FRONTEND — HTML / CSS / JavaScript
   README.md               Explicația tehnologiilor frontend
 .run/                     Configurații IntelliJ: DEMO și PostgreSQL
 compose.yaml              PostgreSQL prin Docker
+docs/                     Documentație, model de date, securitate și prezentare
+scripts/                  Verificarea bazei existente înainte de migrare
 pom.xml                   Proiectul Maven principal
 mvnw / mvnw.cmd           Maven Wrapper
 ```
@@ -74,7 +78,7 @@ docker compose up -d db
 
 Maven nu încarcă automat fișiere `.env`; exportă variabilele în terminal sau setează-le în IntelliJ. `porneste.command` folosește implicit portul `18080`; configurația IntelliJ PostgreSQL folosește `8080`.
 
-La prima actualizare, măsurătorile vechi sunt păstrate și asociate unor fișe „Pacient importat #…”, repartizate primului medic existent. Administratorul poate completa și repartiza fișele. Păstrează un backup al bazei existente înainte de actualizare.
+Schema este creată prin Flyway și verificată cu Hibernate (`ddl-auto=validate`). Pentru actualizarea versiunii existente fără Flyway, oprește aplicația, fă backup și urmează [procedura de baseline explicit](docs/pornire-si-migrari.md). Conturile, parolele, pacienții și măsurătorile sunt păstrate. Pentru o bază goală, migrările rulează automat, fără creare manuală de tabele.
 
 ## Pagini și roluri
 
@@ -82,6 +86,7 @@ La prima actualizare, măsurătorile vechi sunt păstrate și asociate unor fiș
 - Pacienți: căutare, adăugare, editare, arhivare reversibilă și repartizare.
 - Fișa pacientului: date de contact, grafice, istoric, observații și praguri individuale.
 - Măsurători: validare, filtre după pacient și dată, indicator afișat, paginare și export CSV (maximum 10.000 de rânduri).
+- Medicație: medicament, doză, frecvență, instrucțiuni, perioadă, căutare și paginare. Medicul/adminul adaugă și editează; pacientul își consultă tratamentele. Suspendarea și încheierea păstrează înregistrările; editările simultane sunt detectate prin versiune.
 - Alerte: generate din măsurători noi. Flux: Nouă → Verificată → Închisă; istoricul rămâne disponibil. Pragurile sunt demonstrative și configurabile.
 - Programări: calendar lunar, agendă, durată, editare și stări. Suprapunerile pentru același medic sunt respinse. Ore locale, Europe/București.
 - Administrare: creare de conturi și roluri, activare/dezactivare și repartizare. Parolele nu sunt afișate în liste.
@@ -92,7 +97,7 @@ Medicul gestionează pacienții repartizați. Pacientul vede numai propria fiș�
 
 ## Tehnologii
 
-Backend: Java 21, Spring Boot 4.1.2, Spring Security, Spring Data JPA/Hibernate, PostgreSQL/H2, WebSocket, Maven și JUnit.
+Backend: Java 21, Spring Boot 4.1.2, Spring Security, Spring Data JPA/Hibernate, Flyway, PostgreSQL/H2, WebSocket, Maven și JUnit.
 
 Frontend: HTML5, CSS3 (Grid/Flexbox și responsive), JavaScript, Thymeleaf, Fetch API, WebSocket API și SVG pentru grafice și iconițe. Nu este necesar un server Node.js. Vezi `frontend/README.md` pentru explicații.
 
@@ -106,6 +111,6 @@ API-ul web folosește sesiune și CSRF la `/web-api/portal/**`. Măsurătorile s
 java -jar backend/target/monitorizare-medicala-0.0.1-SNAPSHOT.jar --spring.profiles.active=demo --server.port=18080
 ```
 
-21 de teste de integrare acoperă autentificarea, JWT, CSRF, validarea, izolarea între roluri și pacienți, arhivarea, alertele, suprapunerile programărilor, administrarea, exportul, simulatorul și WebSocket.
+30 de teste acoperă autentificarea, JWT, CSRF, validarea, izolarea între roluri și pacienți, arhivarea, alertele, programările, administrarea, exportul, simulatorul, WebSocket, medicația și migrările cu păstrarea datelor. Bazele testelor sunt create prin Flyway și validate de Hibernate.
 
 Fișierele generate (`target/`), bazele locale (`data/`), `.env`, logurile și setările personale IntelliJ sunt excluse din Git.

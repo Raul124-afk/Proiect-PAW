@@ -40,3 +40,6 @@ data/
 .env.*
 !.env.example
 *.log
+*.dump
+*.mv.db
+*.trace.db

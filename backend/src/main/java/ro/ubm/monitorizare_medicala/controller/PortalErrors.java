@@ -10,8 +10,40 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 
-@RestControllerAdvice(assignableTypes = {PortalController.class, VitalSignsController.class})
+@RestControllerAdvice(
+        assignableTypes = {
+            PortalController.class,
+            VitalSignsController.class,
+            MedicationController.class
+        })
 public class PortalErrors {
+    @ExceptionHandler(org.springframework.web.bind.MethodArgumentNotValidException.class)
+    public ResponseEntity<?> validation(
+            org.springframework.web.bind.MethodArgumentNotValidException e) {
+        return ResponseEntity.badRequest()
+                .body(
+                        Map.of(
+                                "message",
+                                e.getBindingResult().getAllErrors().stream()
+                                        .map(
+                                                org.springframework.context.support
+                                                                .DefaultMessageSourceResolvable
+                                                        ::getDefaultMessage)
+                                        .filter(java.util.Objects::nonNull)
+                                        .sorted()
+                                        .collect(java.util.stream.Collectors.joining(" "))));
+    }
+
+    @ExceptionHandler(org.springframework.orm.ObjectOptimisticLockingFailureException.class)
+    public ResponseEntity<?> concurrentEdit() {
+        return ResponseEntity.status(409)
+                .body(
+                        Map.of(
+                                "message",
+                                "Tratamentul a fost modificat între timp. Reîncarcă pagina înainte"
+                                    + " de salvare."));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<?> invalid(IllegalArgumentException e) {
         return ResponseEntity.badRequest().body(Map.of("message", e.getMessage()));
@@ -38,7 +70,7 @@ public class PortalErrors {
                         Map.of(
                                 "message",
                                 "Datele au fost modificate simultan sau există deja. Reîncarcă"
-                                    + " lista."));
+                                        + " lista."));
     }
 
     @ExceptionHandler({

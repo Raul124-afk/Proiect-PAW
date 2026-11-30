@@ -24,6 +24,7 @@ public class PageController {
         "/pacienti",
         "/pacienti/{id}",
         "/masuratori",
+        "/medicatie",
         "/alerte",
         "/programari",
         "/administrare",
